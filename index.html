@@ -16,7 +16,11 @@
 <style>
 html,body{margin:0;height:100%;background:#1b1c16;font-family:system-ui,-apple-system,sans-serif}
 body{padding-top:env(safe-area-inset-top);box-sizing:border-box;display:flex;flex-direction:column}
-iframe{flex:1;border:0;width:100%;background:#f5f4ee}
+iframe{flex:1;min-height:0;display:block;border:0;width:100%;background:#f5f4ee}
+/* Con la app abierta, la página de fuera queda anclada: sin rebote ni desplazamiento propio.
+   Así, al pellizcar para ampliar y volver a reducir, la pantalla regresa a su sitio. */
+html.app,html.app body{overflow:hidden;overscroll-behavior:none}
+html.app body{position:fixed;inset:0;width:100%}
 .msg{margin:auto;color:#ffd41f;font-weight:600;font-size:16px}
 .login{margin:auto;width:100%;max-width:360px;padding:24px 16px;box-sizing:border-box;color:#f1efe4}
 .login img{width:72px;height:72px;border-radius:16px;display:block;margin:0 auto 14px}
@@ -55,6 +59,7 @@ iframe{flex:1;border:0;width:100%;background:#f5f4ee}
   }
   function abrir(t) {
     $('login').hidden = true; $('cargando').hidden = false;
+    document.documentElement.classList.add('app');
     var f = document.createElement('iframe');
     f.title = document.title; f.allow = 'clipboard-write';
     f.src = EXEC + VISTA + (t ? (VISTA === '?' ? '' : '&') + 's=' + t : '');
@@ -62,6 +67,7 @@ iframe{flex:1;border:0;width:100%;background:#f5f4ee}
     document.body.appendChild(f);
   }
   function login() {
+    document.documentElement.classList.remove('app');
     $('cargando').hidden = true; $('login').hidden = false;
     $('email').value = get('hl_email') || ''; $('email').focus();
   }
