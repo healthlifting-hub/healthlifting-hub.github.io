@@ -21,6 +21,8 @@ iframe{flex:1;min-height:0;display:block;border:0;width:100%;background:#f5f4ee}
    Así, al pellizcar para ampliar y volver a reducir, la pantalla regresa a su sitio. */
 html.app,html.app body{overflow:hidden;overscroll-behavior:none}
 html.app body{position:fixed;inset:0;width:100%}
+/* El iframe termina por encima de la barra de inicio del iPhone; esa franja inferior va en blanco, como el menú de la app. */
+html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradient(#1b1c16 50%,#ffffff 50%)}
 .msg{margin:auto;color:#ffd41f;font-weight:600;font-size:16px}
 .login{margin:auto;width:100%;max-width:360px;padding:24px 16px;box-sizing:border-box;color:#f1efe4}
 .login img{width:72px;height:72px;border-radius:16px;display:block;margin:0 auto 14px}
