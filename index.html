@@ -41,12 +41,23 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
 <div class="login" id="login" hidden>
   <img src="cliente_192.png" alt="">
   <h1>HEALTHLIFTING</h1>
-  <form id="f1"><p>Escribe tu email y te enviamos un código.</p>
+  <form id="f0"><p>Entra con tu email y tu contraseña.</p>
+    <label for="email0">Email</label><input id="email0" type="email" autocomplete="username" inputmode="email" required>
+    <label for="pw0">Contraseña</label><input id="pw0" type="password" autocomplete="current-password" required>
+    <button id="b0">Entrar</button>
+    <button type="button" class="sec" id="primera">¿Primera vez? Entra con un código</button>
+    <button type="button" class="sec" id="olvido">He olvidado mi contraseña</button></form>
+  <form id="f1" hidden><p id="txt1">Escribe tu email y te enviamos un código.</p>
     <label for="email">Email</label><input id="email" type="email" autocomplete="email" inputmode="email" required>
-    <button id="b1">Enviar código</button></form>
+    <button id="b1">Enviar código</button><button type="button" class="sec volver">Volver</button></form>
   <form id="f2" hidden><p id="txt2"></p>
     <label for="code">Código</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
-    <button id="b2">Entrar</button><button type="button" class="sec" id="otro">Cambiar email</button></form>
+    <button id="b2">Continuar</button><button type="button" class="sec" id="otro">Cambiar email</button></form>
+  <form id="f3" hidden><p id="txt3"></p>
+    <input id="u3" type="email" autocomplete="username" hidden>
+    <label for="pw1">Contraseña</label><input id="pw1" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="pw2">Repite la contraseña</label><input id="pw2" type="password" autocomplete="new-password" minlength="8" required>
+    <button id="b3">Guardar y entrar</button><button type="button" class="sec" id="luego">Ahora no</button></form>
   <p class="err" id="err"></p>
 </div>
 <script>
@@ -71,7 +82,15 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
   function login() {
     document.documentElement.classList.remove('app');
     $('cargando').hidden = true; $('login').hidden = false;
-    $('email').value = get('hl_email') || ''; $('email').focus();
+    paso('f0');
+  }
+  // Muestra un solo paso del acceso
+  function paso(id) {
+    ['f0', 'f1', 'f2', 'f3'].forEach(function (x) { $(x).hidden = x !== id; });
+    $('err').textContent = '';
+    var em = get('hl_email') || '';
+    if (id === 'f0') { $('email0').value = em; (em ? $('pw0') : $('email0')).focus(); }
+    if (id === 'f1') { $('email').value = em; $('email').focus(); }
   }
   // La app avisa cuando se entra o se sale desde dentro.
   window.addEventListener('message', function (ev) {
@@ -81,12 +100,28 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
     else if (d.op === 'set' && typeof d.token === 'string' && /^[a-f0-9]{40,80}$/.test(d.token)) put(K, d.token);
     else if (d.op === 'del' && get(K)) { put(K, null); location.reload(); }
   });
-  var email = '';
+  var email = '', modo = 'primera', token = null;
+  // 1 · Email + contraseña
+  $('f0').onsubmit = function (ev) {
+    ev.preventDefault(); $('err').textContent = ''; $('b0').disabled = true;
+    var em = $('email0').value.trim(); put('hl_email', em);
+    api({ api: 'pw', email: em, password: $('pw0').value }).then(function (r) {
+      put(K, r.token); abrir(r.token);
+    }).catch(function (e) {
+      if (e instanceof TypeError) return abrir(null);
+      if (/no v[aá]lida/i.test(e.message)) { modo = 'primera'; paso('f1'); $('txt1').textContent = 'De momento se entra con un código: escribe tu email y te lo enviamos.'; return; }
+      $('err').textContent = e.message;
+    }).then(function () { $('b0').disabled = false; });
+  };
+  $('primera').onclick = function () { modo = 'primera'; paso('f1'); $('txt1').textContent = 'Si es la primera vez, te enviamos un código a tu email. Después podrás crear tu contraseña.'; };
+  $('olvido').onclick = function () { modo = 'olvido'; paso('f1'); $('txt1').textContent = 'Te enviamos un código a tu email y después pones una contraseña nueva.'; };
+  Array.prototype.forEach.call(document.querySelectorAll('.volver'), function (b) { b.onclick = function () { paso('f0'); }; });
+  // 2 · Pedir el código
   $('f1').onsubmit = function (ev) {
     ev.preventDefault(); $('err').textContent = ''; $('b1').disabled = true;
     email = $('email').value.trim(); put('hl_email', email);
     api({ api: 'codigo', email: email }).then(function () {
-      $('f1').hidden = true; $('f2').hidden = false;
+      paso('f2');
       $('txt2').textContent = 'Si ' + email + ' está dado de alta, te hemos enviado un código de 6 dígitos. Mira también en spam.';
       $('code').value = ''; $('code').focus();
     }).catch(function (e) {
@@ -94,13 +129,30 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
       $('err').textContent = e.message;
     }).then(function () { $('b1').disabled = false; });
   };
+  // 3 · Código → entrar (y, si toca, crear la contraseña)
   $('f2').onsubmit = function (ev) {
     ev.preventDefault(); $('err').textContent = ''; $('b2').disabled = true;
     api({ api: 'entrar', email: email, code: $('code').value.trim() }).then(function (r) {
-      put(K, r.token); abrir(r.token);
+      put(K, r.token); token = r.token;
+      if (modo === 'olvido' || r.sinPw) {
+        paso('f3'); $('u3').value = email; $('pw1').value = $('pw2').value = ''; $('pw1').focus();
+        $('txt3').textContent = modo === 'olvido' ? 'Pon tu nueva contraseña (mínimo 8 caracteres).' : 'Crea tu contraseña para entrar la próxima vez sin código (mínimo 8 caracteres).';
+        $('luego').hidden = modo === 'olvido';
+        return;
+      }
+      abrir(r.token);
     }).catch(function (e) { $('err').textContent = e.message; }).then(function () { $('b2').disabled = false; });
   };
-  $('otro').onclick = function () { $('f2').hidden = true; $('f1').hidden = false; $('err').textContent = ''; };
+  $('otro').onclick = function () { paso('f1'); };
+  // 4 · Crear o cambiar la contraseña
+  $('f3').onsubmit = function (ev) {
+    ev.preventDefault(); $('err').textContent = '';
+    if ($('pw1').value !== $('pw2').value) { $('err').textContent = 'Las dos contraseñas no coinciden.'; return; }
+    $('b3').disabled = true;
+    api({ api: 'ponerPw', token: token, password: $('pw1').value }).then(function () { abrir(token); })
+      .catch(function (e) { $('err').textContent = e.message; }).then(function () { $('b3').disabled = false; });
+  };
+  $('luego').onclick = function () { abrir(token); };
   // Con sesión guardada se abre la app al instante; si caducó, la app avisa y se vuelve a pedir el código.
   var t = get(K);
   if (!t) return login();
