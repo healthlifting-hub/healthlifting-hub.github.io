@@ -35,6 +35,18 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
 .login button:disabled{opacity:.6}
 .err{color:#ff8a7a !important;min-height:1.2em}
 [hidden]{display:none !important}
+
+/* Escáner de códigos de barras (lo abre la app para Nutrición: la cámara solo funciona desde esta página) */
+#esc{position:fixed;inset:0;z-index:50;background:#000;display:flex;flex-direction:column;color:#fff;font-family:Inter,system-ui,sans-serif}
+#esc[hidden]{display:none}
+#esc video{flex:1;min-height:0;width:100%;object-fit:cover}
+#esc .marco{position:absolute;left:8%;right:8%;top:32%;height:22%;border:3px solid #ffd41f;border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.45)}
+#esc .linea{position:absolute;left:10%;right:10%;top:43%;height:2px;background:#ff3b30;animation:escl 1.6s ease-in-out infinite alternate}
+@keyframes escl{from{transform:translateY(-34px)}to{transform:translateY(34px)}}
+#esc .txt{position:absolute;left:0;right:0;top:calc(32% - 56px);text-align:center;font-size:16px;font-weight:600;padding:0 16px}
+#esc .pie{display:flex;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:#000}
+#esc .pie button{flex:1;height:50px;border-radius:14px;border:0;font:600 16px Inter,system-ui,sans-serif}
+#esc .cerrar{background:#2a2a26;color:#fff}#esc .luz{background:#ffd41f;color:#1b1c16;flex:0 0 64px!important}
 </style></head>
 <body>
 <div class="msg" id="cargando">Cargando Healthlifting…</div>
@@ -157,6 +169,67 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
   var t = get(K);
   if (!t) return login();
   abrir(t);
+})();
+</script>
+<div id="esc" hidden><video id="escV" playsinline muted autoplay></video><div class="marco"></div><div class="linea"></div><div class="txt" id="escT">Enfoca el código de barras</div>
+  <div class="pie"><button type="button" class="cerrar" id="escX">Cancelar</button><button type="button" class="luz" id="escL" hidden>💡</button></div></div>
+<script>
+// Escáner en directo: la app (dentro del iframe de Google) no puede usar la cámara; esta página sí.
+(function () {
+  var LIB = 'https://cdn.jsdelivr.net/npm/barcode-detector@2.3.1/dist/iife/side-effects.js';
+  var st = null, vivo = false, fuente = null, origen = '', ultimo = '', veces = 0;
+  function $(id) { return document.getElementById(id); }
+  function cargar() {
+    if ('BarcodeDetector' in window) return Promise.resolve();
+    return new Promise(function (ok, ko) { var s = document.createElement('script'); s.src = LIB; s.onload = ok; s.onerror = ko; document.head.appendChild(s); });
+  }
+  function ean(c) { // dígito de control de EAN-13 / EAN-8 / UPC-A
+    if (!/^\d{8}$|^\d{12,13}$/.test(c)) return /^\d{6,14}$/.test(c);
+    var d = c.split('').map(Number), k = d.pop(), s = 0;
+    d.reverse().forEach(function (x, i) { s += x * (i % 2 === 0 ? 3 : 1); });
+    return (10 - s % 10) % 10 === k;
+  }
+  function cerrar(codigo) {
+    vivo = false; if (st) st.getTracks().forEach(function (t) { t.stop(); }); st = null;
+    $('esc').hidden = true; $('escV').srcObject = null;
+    if (fuente) try { fuente.postMessage({ hl: 'codigo', codigo: codigo || null }, origen); } catch (e) {}
+    fuente = null;
+  }
+  function abrir(src, org) {
+    fuente = src; origen = org; ultimo = ''; veces = 0;
+    $('esc').hidden = false; $('escT').textContent = 'Abriendo la cámara…'; $('escL').hidden = true;
+    var det;
+    cargar().then(function () {
+      det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] });
+      return navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    }).then(function (s) {
+      st = s; vivo = true; var v = $('escV'); v.srcObject = s; return v.play();
+    }).then(function () {
+      $('escT').textContent = 'Enfoca el código de barras';
+      var tr = st.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {};
+      if (cap.torch) { var on = false; $('escL').hidden = false; $('escL').onclick = function () { on = !on; tr.applyConstraints({ advanced: [{ torch: on }] }).catch(function () {}); }; }
+      (function bucle() {
+        if (!vivo) return;
+        det.detect($('escV')).then(function (r) {
+          var c = r && r[0] && String(r[0].rawValue || '').replace(/\D/g, '');
+          if (c && ean(c)) { if (c === ultimo) veces++; else { ultimo = c; veces = 1; }
+            if (veces >= 2) { try { navigator.vibrate && navigator.vibrate(80); } catch (e) {} $('escT').textContent = '✓ ' + c; return setTimeout(function () { cerrar(c); }, 250); } }
+          setTimeout(bucle, 120);
+        }).catch(function () { setTimeout(bucle, 250); });
+      })();
+    }).catch(function (e) {
+      $('escT').textContent = (e && e.name === 'NotAllowedError') ? 'Sin permiso para la cámara. Actívalo en los ajustes del navegador y vuelve a probar.' : 'No se ha podido abrir la cámara.';
+      setTimeout(function () { cerrar(null); }, 2500);
+    });
+  }
+  $('escX').onclick = function () { cerrar(null); };
+  window.addEventListener('message', function (ev) {
+    if (!/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(ev.origin)) return;
+    var d = ev.data; if (!d || d.hl !== 1 || d.op !== 'escanear') return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { try { ev.source.postMessage({ hl: 'codigo', codigo: null, sinCamara: true }, ev.origin); } catch (e) {} return; }
+    abrir(ev.source, ev.origin);
+  });
+  window.__hlEscaner = true;
 })();
 </script>
 </body></html>
