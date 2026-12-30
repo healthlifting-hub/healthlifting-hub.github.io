@@ -47,6 +47,7 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
 #esc .pie{display:flex;gap:10px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:#000}
 #esc .pie button{flex:1;height:50px;border-radius:14px;border:0;font:600 16px Inter,system-ui,sans-serif}
 #esc .cerrar{background:#2a2a26;color:#fff}#esc .luz{background:#ffd41f;color:#1b1c16;flex:0 0 64px!important}
+#hlAyuda{position:fixed;left:12px;right:12px;top:12px;z-index:50;background:#1B1C16;color:#F5F4EE;border-radius:16px;padding:16px 18px;font:15px/1.45 Inter,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:520px;margin:0 auto}#hlAyuda b{color:#FFD41F;font-size:16px}#hlAyuda ol{margin:8px 0 6px;padding-left:20px}#hlAyuda p{margin:0 0 10px;color:#C9C4B5}#hlAyuda button{background:#FFD41F;color:#1B1C16;border:0;border-radius:10px;padding:9px 14px;font:700 14px Inter,system-ui,sans-serif;cursor:pointer}#hlAyuda button.sec{background:transparent;color:#F5F4EE;border:1px solid #57534A}
 </style></head>
 <body>
 <div class="msg" id="cargando">Cargando Healthlifting…</div>
@@ -90,6 +91,32 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
     f.src = EXEC + VISTA + (t ? (VISTA === '?' ? '' : '&') + 's=' + t : '');
     f.onload = function () { $('cargando').hidden = true; };
     document.body.appendChild(f);
+    vigilar(f);
+  }
+  // Vigilante: si la app no avisa de que ha abierto, se recarga sola una vez; si sigue sin abrir,
+  // se avisa al entrenador (panel → semáforo) y se explica al usuario qué probar.
+  var vig = null, reintento = false, avisado = false;
+  function informar(txt) {
+    if (avisado) return; avisado = true;
+    try { fetch(EXEC, { method: 'POST', body: JSON.stringify({ api: 'nocarga', email: get('hl_email') || '', txt: txt, ua: navigator.userAgent, vista: VISTA === '?' ? 'cliente' : 'entrenador', oculta: !!document.hidden }) }).catch(function () {}); } catch (e) {}
+  }
+  function recargar(f) { reintento = true; try { f.src = f.src; } catch (e) {} vigilar(f); }
+  function vigilar(f) {
+    clearTimeout(vig);
+    vig = setTimeout(function () {
+      if (navigator.onLine === false) return;
+      if (!reintento) return recargar(f);
+      informar('La app no llegó a abrirse (tampoco al recargarla sola)');
+      ayuda();
+    }, 40000);
+  }
+  function ayuda() {
+    if ($('hlAyuda')) return;
+    var d = document.createElement('div'); d.id = 'hlAyuda';
+    d.innerHTML = '<b>La app no termina de abrir</b><ol><li>Recarga la página.</li><li>Si no, ábrela en una ventana de incógnito o en otro navegador.</li><li>Si en este navegador tienes varias cuentas de Google abiertas, cierra la sesión de las demás.</li></ol><p>Tu entrenador ya está avisado.</p><button type="button" id="hlAyR">Recargar</button> <button type="button" class="sec" id="hlAyC">Cerrar</button>';
+    document.body.appendChild(d);
+    $('hlAyR').onclick = function () { location.reload(); };
+    $('hlAyC').onclick = function () { d.remove(); };
   }
   function login() {
     document.documentElement.classList.remove('app');
@@ -108,6 +135,13 @@ html.app body{padding-bottom:env(safe-area-inset-bottom);background:linear-gradi
   window.addEventListener('message', function (ev) {
     if (!/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(ev.origin)) return;
     var d = ev.data; if (!d || d.hl !== 1) return;
+    if (d.op === 'lista') { clearTimeout(vig); if (reintento && !avisado) informar('No abrió a la primera; al recargarla sola, sí'); return; }
+    if (d.op === 'fallo') {
+      clearTimeout(vig);
+      var fr = document.querySelector('iframe');
+      if (!reintento && fr) return recargar(fr);
+      informar('Error al arrancar: ' + String(d.txt || '').slice(0, 200)); ayuda(); return;
+    }
     if (d.op === 'get') ev.source.postMessage({ hl: 'token', token: get(K) }, ev.origin);
     else if (d.op === 'set' && typeof d.token === 'string' && /^[a-f0-9]{40,80}$/.test(d.token)) put(K, d.token);
     else if (d.op === 'del' && get(K)) { put(K, null); location.reload(); }
